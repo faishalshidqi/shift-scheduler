@@ -225,11 +225,11 @@ if __name__ == "__main__":
     # Generate jadwal untuk 56 hari (4 rotasi lengkap)
     schedule_df, pivot_df = scheduler.generate_schedule(days=56)
 
-    # Tampilkan jadwal visual untuk 7 hari pertama
+    # Tampilkan jadwal visual untuk 56 hari pertama
     print("\n" + "="*100)
-    print("JADWAL VISUAL - PERIODE 1 (Hari 1-28)")
+    print("JADWAL VISUAL - PERIODE 1 (Hari 1-56)")
     print("="*100)
-    print(pivot_df.head(28).to_string(index=False))
+    print(pivot_df.head(56).to_string(index=False))
 
     # Cetak ringkasan
     scheduler.print_summary(schedule_df)
