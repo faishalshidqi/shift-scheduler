@@ -9,7 +9,7 @@ class ShiftScheduler:
     - 3 shift per hari: Pagi (07:00-15:00), Siang (15:00-23:00), Malam (23:00-07:00)
     - 1 orang per shift (total 3 orang kerja per hari, 1 orang libur)
     - Rotasi 2 sesi untuk istirahat cukup (pagi->malam, malam->siang, siang->pagi)
-    - Rotasi lengkap setiap 28 hari
+    - Shift tetap selama 7 hari, baru berubah di periode berikutnya
     """
 
     def __init__(self, workers: List[str], start_date: str = None):
@@ -48,7 +48,7 @@ class ShiftScheduler:
         Generate jadwal shift untuk jumlah hari tertentu
 
         Args:
-            days: Jumlah hari yang dijadwalkan (default 56 hari = 2 rotasi lengkap)
+            days: Jumlah hari yang dijadwalkan (default 56 hari = 4 rotasi lengkap)
 
         Returns:
             Tuple (schedule_df, pivot_df): DataFrame jadwal detail dan pivot table
@@ -61,6 +61,8 @@ class ShiftScheduler:
         shift_assignments = ["Pagi", "Siang", "Malam", "Libur"]
         for i, worker in enumerate(self.workers):
             worker_current_shift[worker] = shift_assignments[i % 4]
+
+        rotation_cycle = 7  # Shift tetap selama 7 hari
 
         for day in range(days):
             current_date = self.start_date + timedelta(days=day)
@@ -76,7 +78,8 @@ class ShiftScheduler:
                         "Pekerja": worker,
                         "Shift": "Libur",
                         "Jam": "-",
-                        "Hari_ke": day + 1
+                        "Hari_ke": day + 1,
+                        "Periode": (day // rotation_cycle) + 1
                     })
                 else:
                     jam = self.get_shift_hours(shift)
@@ -87,24 +90,26 @@ class ShiftScheduler:
                         "Pekerja": worker,
                         "Shift": shift,
                         "Jam": jam,
-                        "Hari_ke": day + 1
+                        "Hari_ke": day + 1,
+                        "Periode": (day // rotation_cycle) + 1
                     })
 
-            # Rotasi shift setiap hari dengan pola 2 sesi
+            # Rotasi shift setiap 7 hari dengan pola 2 sesi
             # Pagi -> Malam, Malam -> Siang, Siang -> Libur, Libur -> Pagi
-            new_shifts = {}
-            for worker in self.workers:
-                current = worker_current_shift[worker]
-                if current == "Pagi":
-                    new_shifts[worker] = "Malam"
-                elif current == "Malam":
-                    new_shifts[worker] = "Siang"
-                elif current == "Siang":
-                    new_shifts[worker] = "Libur"
-                elif current == "Libur":
-                    new_shifts[worker] = "Pagi"
+            if (day + 1) % rotation_cycle == 0:
+                new_shifts = {}
+                for worker in self.workers:
+                    current = worker_current_shift[worker]
+                    if current == "Pagi":
+                        new_shifts[worker] = "Malam"
+                    elif current == "Malam":
+                        new_shifts[worker] = "Siang"
+                    elif current == "Siang":
+                        new_shifts[worker] = "Libur"
+                    elif current == "Libur":
+                        new_shifts[worker] = "Pagi"
 
-            worker_current_shift = new_shifts
+                worker_current_shift = new_shifts
 
         # Buat DataFrame detail
         schedule_df = pd.DataFrame(schedule)
@@ -124,6 +129,7 @@ class ShiftScheduler:
                 "Hari_ke": day + 1,
                 "Tanggal": current_date.strftime("%Y-%m-%d"),
                 "Hari": current_date.strftime("%a"),
+                "Periode": (day // rotation_cycle) + 1,
                 "Pagi (07-15)": pagi[0] if pagi else "-",
                 "Siang (15-23)": siang[0] if siang else "-",
                 "Malam (23-07)": malam[0] if malam else "-",
@@ -149,6 +155,8 @@ class ShiftScheduler:
         print("RINGKASAN JADWAL SHIFT")
         print("="*80)
 
+        num_periods = df["Periode"].max()
+
         for worker in self.workers:
             worker_df = df[df["Pekerja"] == worker]
             total_days = len(worker_df)
@@ -160,10 +168,19 @@ class ShiftScheduler:
             print(f"  Hari kerja: {work_days}")
             print(f"  Hari libur: {off_days}")
 
-            # Hitung distribusi shift
-            for shift in ["Pagi", "Siang", "Malam"]:
-                count = len(worker_df[worker_df["Shift"] == shift])
-                print(f"  Shift {shift}: {count} hari")
+            # Hitung distribusi shift per periode
+            print(f"\n  Distribusi per Periode (7 hari):")
+            for period in range(1, num_periods + 1):
+                period_df = worker_df[worker_df["Periode"] == period]
+                shifts_in_period = period_df["Shift"].value_counts().to_dict()
+
+                shift_summary = []
+                for shift in ["Pagi", "Siang", "Malam", "Libur"]:
+                    count = shifts_in_period.get(shift, 0)
+                    if count > 0:
+                        shift_summary.append(f"{shift}={count}")
+
+                print(f"    Periode {period}: {', '.join(shift_summary)}")
 
         print("\n" + "="*80)
 
@@ -202,17 +219,17 @@ if __name__ == "__main__":
     print(f"Mulai: {scheduler.start_date.strftime('%Y-%m-%d')}")
     print(f"Pola: Operasional 24/7 (1 orang per shift, 1 libur setiap hari)")
     print(f"Shift: Pagi (07:00-15:00), Siang (15:00-23:00), Malam (23:00-07:00)")
-    print(f"Rotasi: Pagi→Malam, Malam→Siang, Siang→Pagi (setiap hari)")
+    print(f"Rotasi: Shift tetap 7 hari, lalu rotasi Pagi→Malam→Siang→Libur→Pagi")
     print("="*80)
 
-    # Generate jadwal untuk 56 hari (2 rotasi lengkap)
+    # Generate jadwal untuk 56 hari (4 rotasi lengkap)
     schedule_df, pivot_df = scheduler.generate_schedule(days=56)
 
-    # Tampilkan jadwal visual untuk 14 hari pertama
+    # Tampilkan jadwal visual untuk 7 hari pertama
     print("\n" + "="*100)
-    print("JADWAL VISUAL - 14 HARI PERTAMA")
+    print("JADWAL VISUAL - PERIODE 1 (Hari 1-28)")
     print("="*100)
-    print(pivot_df.head(14).to_string(index=False))
+    print(pivot_df.head(28).to_string(index=False))
 
     # Cetak ringkasan
     scheduler.print_summary(schedule_df)
@@ -220,19 +237,22 @@ if __name__ == "__main__":
     # Export ke Excel (opsional, uncomment jika diperlukan)
     # scheduler.export_to_excel(schedule_df, pivot_df, "jadwal_shift_2025.xlsx")
 
-    # Contoh: Lihat jadwal minggu pertama dalam format visual
+    # Tampilkan perbandingan antar periode
     print("\n" + "="*100)
-    print("JADWAL MINGGU PERTAMA (Hari 1-7)")
+    print("PERBANDINGAN SHIFT ANTAR PERIODE")
     print("="*100)
-    week1 = pivot_df[pivot_df["Hari_ke"] <= 7]
-    print(week1.to_string(index=False))
 
-    # Contoh: Lihat jadwal Alice di bulan pertama
-    print("\n" + "="*80)
-    print("JADWAL ALICE - 28 HARI PERTAMA (Detail)")
-    print("="*80)
-    alice_schedule = schedule_df[
-        (schedule_df["Pekerja"] == "Alice") &
-        (schedule_df["Hari_ke"] <= 28)
-        ]
-    print(alice_schedule.to_string(index=False))
+    for period in range(1, 5):
+        period_df = pivot_df[pivot_df["Periode"] == period]
+        print(f"\nPERIODE {period} (Hari {(period-1)*7 + 1} - {period*7}):")
+        print(f"  Pagi  : {period_df['Pagi (07-15)'].iloc[0]}")
+        print(f"  Siang : {period_df['Siang (15-23)'].iloc[0]}")
+        print(f"  Malam : {period_df['Malam (23-07)'].iloc[0]}")
+        print(f"  Libur : {period_df['Libur'].iloc[0]}")
+
+    # Contoh: Lihat jadwal transisi antar periode
+    print("\n" + "="*100)
+    print("TRANSISI PERIODE 1 KE PERIODE 2 (Hari 6-9)")
+    print("="*100)
+    transition = pivot_df[(pivot_df["Hari_ke"] >= 6) & (pivot_df["Hari_ke"] <= 9)]
+    print(transition.to_string(index=False))
